@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a static Stremio catalogue of the Criterion Collection into ./public"""
-import json, re, shutil, time, unicodedata, urllib.parse, urllib.request
+import json, os, re, shutil, time, unicodedata
+import urllib.error, urllib.parse, urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -8,19 +9,35 @@ PAGE = "List_of_films_in_the_Criterion_Collection"
 WIKI = "https://en.wikipedia.org/w/api.php"
 DATA = "https://www.wikidata.org/w/api.php"
 CINEMETA = "https://v3-cinemeta.strem.io"
-UA = {"User-Agent": "criterion-stremio-addon/1.0 (personal project)"}
+# Wikimedia asks scripts to identify themselves with a way to get in touch
+REPO = os.environ.get("GITHUB_REPOSITORY", "local/criterion")
+UA = {"User-Agent": f"criterion-stremio-addon/1.1 (https://github.com/{REPO})"}
 
 def get(url, **params):
     if params:
-        url += "?" + urllib.parse.urlencode({**params, "format": "json"})
-    for attempt in range(4):
+        url += "?" + urllib.parse.urlencode({**params, "format": "json", "maxlag": 5})
+    for attempt in range(8):
+        if params:
+            time.sleep(2)  # go gently on Wikipedia and Wikidata
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
-                return json.load(r)
-        except Exception:
-            if attempt == 3:
+                data = json.load(r)
+            if data.get("error", {}).get("code") != "maxlag":
+                return data
+            wait = 10
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 7:
                 raise
-            time.sleep(3 * (attempt + 1))
+            after = e.headers.get("Retry-After", "")
+            wait = int(after) if after.isdigit() else 15 * (attempt + 1)
+        except Exception:
+            if attempt == 7:
+                raise
+            wait = 5
+        wait = min(wait, 300)
+        print(f"Server busy, waiting {wait}s", flush=True)
+        time.sleep(wait)
+    raise RuntimeError("Gave up: the server stayed busy")
 
 class Tables(HTMLParser):
     """Collects each wikitable as rows of cells: {text, link, rs, cs}"""
