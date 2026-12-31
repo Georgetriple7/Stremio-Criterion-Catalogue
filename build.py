@@ -180,10 +180,12 @@ def main():
         used.add(f["id"])
         about = f"Directed by {f['director']}." + (f" Criterion spine #{f['spine']}." if f["spine"] else "")
         metas.append({"id": f["id"], "type": f["type"], "name": f["title"], "releaseInfo": f["year"],
-                      "poster": f"https://images.metahub.space/poster/medium/{f['id']}/img", "description": about})
+                      "poster": f"https://images.metahub.space/poster/medium/{f['id']}/img",
+                      "background": f"https://images.metahub.space/background/medium/{f['id']}/img",
+                      "logo": f"https://images.metahub.space/logo/medium/{f['id']}/img", "description": about})
     out = Path("public"); shutil.rmtree(out, ignore_errors=True)
     write(out / "manifest.json", {
-        "id": "community.criterion.catalogue", "version": "1.0.0", "name": "Criterion Collection",
+        "id": "community.criterion.catalogue", "version": "1.1.0", "name": "Criterion Collection",
         "description": "Films released in the Criterion Collection, newest spine number first.",
         "resources": ["catalog"], "types": ["movie", "series"],
         "catalogs": [{"type": "movie", "id": "criterion", "name": "Criterion Collection", "extra": [{"name": "skip"}]}]})
