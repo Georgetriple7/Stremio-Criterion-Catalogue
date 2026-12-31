@@ -2,6 +2,7 @@
 """Build a static Stremio catalogue of the Criterion Collection into ./public"""
 import base64, json, os, re, shutil, time, unicodedata
 import urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -169,6 +170,20 @@ def logo_url():
     owner, name = REPO.split("/", 1)
     return f"https://{owner.lower()}.github.io/{name}/logo.png"
 
+def enrich(meta):
+    """Add the synopsis, rating, genres etc. from Cinemeta, Stremio's own source."""
+    try:
+        full = get(f"{CINEMETA}/meta/{meta['type']}/{meta['id']}.json").get("meta") or {}
+    except Exception:
+        return  # keep the basic details
+    note = meta["description"]
+    for key in ("description", "runtime", "imdbRating", "genres", "director", "cast", "links",
+                "trailers", "trailerStreams", "released", "background", "logo"):
+        if full.get(key):
+            meta[key] = full[key]
+    if full.get("description"):
+        meta["description"] = f"{full['description']} {note}"
+
 def main():
     films = parse_films(get(WIKI, action="parse", page=PAGE, prop="text", formatversion=2)["parse"]["text"])
     print(len(films), "titles on the list")
@@ -189,9 +204,13 @@ def main():
                       "poster": f"https://images.metahub.space/poster/medium/{f['id']}/img",
                       "background": f"https://images.metahub.space/background/medium/{f['id']}/img",
                       "logo": f"https://images.metahub.space/logo/medium/{f['id']}/img", "description": about})
+    print("Fetching film details...", flush=True)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(enrich, metas))
+    print(sum("imdbRating" in m for m in metas), "have a rating")
     out = Path("public"); shutil.rmtree(out, ignore_errors=True)
     write(out / "manifest.json", {
-        "id": "community.criterion.catalogue", "version": "1.2.0", "logo": logo_url(),
+        "id": "community.criterion.catalogue", "version": "1.3.0", "logo": logo_url(),
         "name": "Criterion Collection",
         "description": "Films released in the Criterion Collection, newest spine number first.",
         "resources": ["catalog"], "types": ["movie", "series"],
